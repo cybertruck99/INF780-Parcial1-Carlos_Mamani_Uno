@@ -1,16 +1,17 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
-import { ObjectLiteral, Repository } from 'typeorm';
-import { NotFoundException } from '@nestjs/common';
-import { MoviesService } from './movies.service';
-import { Movie } from './entities/movie.entity';
-import { Genre } from './entities/movie.entity';
-import { CreateMovieDto } from './dto/create-movie.dto';
-import { UpdateMovieDto } from './dto/update-movie.dto';
+import { Test, TestingModule } from "@nestjs/testing";
+import { getRepositoryToken } from "@nestjs/typeorm";
+import { ObjectLiteral, Repository, MoreThanOrEqual } from "typeorm";
 
-type MockRepository<T extends ObjectLiteral = any> = Partial<Record<keyof Repository<T>, jest.Mock>>;
+import { MoviesService } from "./movies.service";
+import { Movie, Genre } from "./entities/movie.entity";
 
-const createMockRepository = <T extends ObjectLiteral = any>(): MockRepository<T> => ({
+type MockRepository<T extends ObjectLiteral = any> = Partial<
+  Record<keyof Repository<T>, jest.Mock>
+>;
+
+const createMockRepository = <
+  T extends ObjectLiteral = any,
+>(): MockRepository<T> => ({
   create: jest.fn(),
   save: jest.fn(),
   find: jest.fn(),
@@ -19,30 +20,34 @@ const createMockRepository = <T extends ObjectLiteral = any>(): MockRepository<T
   remove: jest.fn(),
 });
 
-const movieData: CreateMovieDto = {
-  title: 'Inception',
-  director: 'Christopher Nolan',
-  genre: Genre.SCIFI,
-  year: 2010,
-  rating: 8.8,
-  synopsis: 'A thief who steals corporate secrets through the use of dream-sharing technology.',
-};
-
-const mockMovie: Movie = {
-  id: '550e8400-e29b-41d4-a716-446655440000',
-  title: movieData.title,
-  director: movieData.director,
-  genre: movieData.genre,
-  year: movieData.year,
-  rating: movieData.rating,
-  synopsis: movieData.synopsis ?? '',
-  createdAt: new Date(),
-  updatedAt: new Date(),
-};
-
-describe('MoviesService', () => {
+describe("MoviesService", () => {
   let service: MoviesService;
   let repository: MockRepository<Movie>;
+
+  const mockMovies: Movie[] = [
+    {
+      id: "550e8400-e29b-41d4-a716-446655440000",
+      title: "The Godfather",
+      director: "F. Coppola",
+      genre: Genre.DRAMA,
+      year: 1972,
+      rating: 9.2,
+      synopsis: "Mafia classic",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+    {
+      id: "660e8400-e29b-41d4-a716-446655440000",
+      title: "Inception",
+      director: "C. Nolan",
+      genre: Genre.SCIFI,
+      year: 2010,
+      rating: 8.8,
+      synopsis: "Dreams inside dreams",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  ];
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -57,12 +62,94 @@ describe('MoviesService', () => {
 
     service = module.get<MoviesService>(MoviesService);
     repository = module.get<MockRepository<Movie>>(getRepositoryToken(Movie));
+    jest.clearAllMocks();
   });
 
-  // Prueba 1
-  it('El servicio debe estar definido', () => {
+  it("debe estar definido", () => {
     expect(service).toBeDefined();
   });
 
-  // Aquí las pruebas
+  it("B1 search() sin filtros debe llamar a repository.find con where vacío y retornar todas las películas", async () => {
+    repository.find!.mockResolvedValue(mockMovies);
+
+    const result = await service.search({});
+
+    expect(repository.find).toHaveBeenCalledWith({ where: {} });
+    expect(result).toEqual(mockMovies);
+  });
+
+  it("B2 search({ genre: 'drama' }) debe llamar a repository.find con where { genre: 'drama' }", async () => {
+    repository.find!.mockResolvedValue([mockMovies[0]]);
+
+    const result = await service.search({ genre: Genre.DRAMA });
+
+    expect(repository.find).toHaveBeenCalledWith({
+      where: { genre: Genre.DRAMA },
+    });
+    expect(result).toEqual([mockMovies[0]]);
+  });
+
+  it("B3 search({ year: 2010 }) debe llamar a repository.find con where { year: 2010 }", async () => {
+    repository.find!.mockResolvedValue([mockMovies[1]]);
+
+    const result = await service.search({ year: 2010 });
+
+    expect(repository.find).toHaveBeenCalledWith({
+      where: { year: 2010 },
+    });
+    expect(result).toEqual([mockMovies[1]]);
+  });
+
+  it("B4 search({ minRating: 8.0 }) debe llamar a repository.find con MoreThanOrEqual(8.0)", async () => {
+    repository.find!.mockResolvedValue(mockMovies);
+
+    await service.search({ minRating: 8.0 });
+
+    const calledArg = repository.find!.mock.calls[0][0] as {
+      where: {
+        rating: ReturnType<typeof MoreThanOrEqual>;
+      };
+    };
+
+    expect(calledArg.where).toEqual(
+      expect.objectContaining({
+        rating: MoreThanOrEqual(8.0),
+      }),
+    );
+  });
+
+  it("B5 search({ genre, year, minRating }) debe combinar los tres filtros en el where", async () => {
+    repository.find!.mockResolvedValue([mockMovies[0]]);
+
+    await service.search({
+      genre: Genre.DRAMA,
+      year: 1972,
+      minRating: 9.0,
+    });
+
+    const calledArg = repository.find!.mock.calls[0][0] as {
+      where: {
+        genre: Genre;
+        year: number;
+        rating: ReturnType<typeof MoreThanOrEqual>;
+      };
+    };
+
+    expect(calledArg.where.genre).toBe(Genre.DRAMA);
+    expect(calledArg.where.year).toBe(1972);
+    expect(calledArg.where.rating).toEqual(MoreThanOrEqual(9.0));
+  });
+
+  it("B6 search() debe retornar un array vacío si el repositorio no encuentra coincidencias", async () => {
+    repository.find!.mockResolvedValue([]);
+
+    const result = await service.search({
+      genre: Genre.HORROR,
+      year: 2030,
+      minRating: 9.5,
+    });
+
+    expect(repository.find).toHaveBeenCalled();
+    expect(result).toEqual([]);
+  });
 });

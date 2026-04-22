@@ -1,9 +1,11 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { Movie } from './entities/movie.entity';
-import { CreateMovieDto } from './dto/create-movie.dto';
-import { UpdateMovieDto } from './dto/update-movie.dto';
+import { Injectable, NotFoundException } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { FindOptionsWhere, MoreThanOrEqual, Repository } from "typeorm";
+
+import { Movie } from "./entities/movie.entity";
+import { CreateMovieDto } from "./dto/create-movie.dto";
+import { UpdateMovieDto } from "./dto/update-movie.dto";
+import { SearchMoviesDto } from "./dto/search-movies.dto";
 
 @Injectable()
 export class MoviesService {
@@ -21,11 +23,31 @@ export class MoviesService {
     return this.movieRepository.find();
   }
 
+  async search(filters: SearchMoviesDto): Promise<Movie[]> {
+    const where: FindOptionsWhere<Movie> = {};
+
+    if (filters.genre) {
+      where.genre = filters.genre;
+    }
+
+    if (filters.year !== undefined) {
+      where.year = filters.year;
+    }
+
+    if (filters.minRating !== undefined) {
+      where.rating = MoreThanOrEqual(filters.minRating);
+    }
+
+    return this.movieRepository.find({ where });
+  }
+
   async findOne(id: string): Promise<Movie> {
     const movie = await this.movieRepository.findOneBy({ id });
+
     if (!movie) {
       throw new NotFoundException(`Movie with id ${id} not found`);
     }
+
     return movie;
   }
 
